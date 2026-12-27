@@ -34,7 +34,7 @@ Use 3.3 V. Other ports: see `PORT_PINS` in `camera.py`.
 - **Preview:** Fast (128x128 scaled to the screen, ~8 fps) or Sharp (the middle
   240x240 of a 320x240 picture, ~4 fps)
 
-Photos go to `/sdcard/DCIM/IMG_0001.JPG`, `IMG_0002.JPG` ... An SD card
+Photos go to `DCIM/IMG_0001.JPG`, `IMG_0002.JPG` ... on the SD card (with two cards in, the one that has a `DCIM` folder). An SD card
 hexpansion is needed to save photos.
 
 ## How fast

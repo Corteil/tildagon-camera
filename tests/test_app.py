@@ -71,16 +71,14 @@ class Flow(unittest.TestCase):
         a._pressed = lambda n: bool(presses) and presses[0] == n and presses.pop(0)
         with tempfile.TemporaryDirectory() as d:
             camera_app.RAM = d
-            camera_app.DCIM = d + "/DCIM"
-            os.listdir_orig = os.listdir
-            real = os.listdir
-            os.listdir = lambda p: [] if p == "/sdcard" else real(p)
+            real = camera_app.sd_cards
+            camera_app.sd_cards = lambda: [d]
             try:
                 a.update(0)
                 self.assertEqual(a.state, "saving")
                 a.update(0)
             finally:
-                os.listdir = real
+                camera_app.sd_cards = real
             self.assertEqual(a.cam.saved, [(d + "/DCIM/IMG_0001.JPG", "2048x1536")])
             self.assertEqual(a.state, "saved")
 
@@ -116,19 +114,30 @@ class Flow(unittest.TestCase):
 
     def test_no_sd_card(self):
         a = self.make()
-        real = os.listdir
-        def ls(p):
-            if p == "/sdcard":
-                raise OSError(2)
-            return real(p)
-        os.listdir = ls
-        try:
-            a.state = "saving"
-            a.update(0)
-        finally:
-            os.listdir = real
+        a.state = "saving"
+        a.update(0)
         self.assertEqual(a._saved_name, "No SD card")
         self.assertEqual(a.cam.saved, [])
+
+    def test_cards(self):
+        fake = types.ModuleType("vfs")
+        sys.modules["vfs"] = fake
+        try:
+            for names, want in ((["/sdcard"], "/sdcard"), (["/sdcard_1"], "/sdcard_1"),
+                                (["/sdcard_6_2", "/sdcard_5"], "/sdcard_5")):
+                fake.mount = lambda: [(None, p) for p in ["/", "/hexpansion_6"] + names]
+                self.assertEqual(camera_app.sd_folder("/DCIM"), want + "/DCIM")
+            fake.mount = lambda: [(None, "/")]
+            self.assertIsNone(camera_app.sd_folder("/DCIM"))
+        finally:
+            del sys.modules["vfs"]
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(d + "/b/DCIM")
+            real, camera_app.sd_cards = camera_app.sd_cards, lambda: [d + "/a", d + "/b"]
+            try:
+                self.assertEqual(camera_app.sd_folder("/DCIM"), d + "/b/DCIM")    # the one in use
+            finally:
+                camera_app.sd_cards = real
 
 
 if __name__ == "__main__":

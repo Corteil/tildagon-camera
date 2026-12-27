@@ -1,5 +1,5 @@
 """Camera: live preview and photos from an Arducam Mega 3MP (B0400) on a
-hexpansion port, saved to the SD card as /sdcard/DCIM/IMG_0001.JPG ...
+hexpansion port, saved to the SD card as DCIM/IMG_0001.JPG ...
 
     CONFIRM       take a photo (after the self-timer, if one is set)
     UP / DOWN     choose a setting: photo size, timer, preview
@@ -44,7 +44,7 @@ PREVIEWS = (("Fast", "128x128", (-120, -120, 240, 240)),
 ROWS = ("Photo", "Timer", "Preview")     # the settings UP/DOWN step through
 SIZES = (("3MP", "2048x1536"), ("1080p", "1920x1080"), ("720p", "1280x720"), ("VGA", "640x480"))
 TIMERS = (0, 3, 10)
-DCIM = "/sdcard/DCIM"
+DCIM = "/DCIM"          # on the SD card
 RAM = "/camera_ram"
 SAVED_MS = 2000
 
@@ -83,6 +83,27 @@ class _RamDisk:
         if op == 5:
             return 512
         return 0
+
+
+def sd_cards():
+    """Where the SD cards are mounted, by any driver: /sdcard, /sdcard_1, /sdcard_6_2 ..."""
+    try:
+        import vfs
+        return sorted(m[1] for m in vfs.mount() if m[1].startswith("/sdcard"))
+    except (ImportError, OSError):
+        return []
+
+
+def sd_folder(tail):
+    """`tail` on the first card that has it, else on the first card; None with no card."""
+    cards = sd_cards()
+    for card in cards:
+        try:
+            os.listdir(card + tail)
+            return card + tail
+        except OSError:
+            pass
+    return cards[0] + tail if cards else None
 
 
 def next_name(folder):
@@ -206,20 +227,19 @@ class CameraApp(app.App):
             self._pending = False
 
     def _save(self):
-        try:
-            os.listdir("/sdcard")
-        except OSError:
+        folder = sd_folder(DCIM)
+        if not folder:
             self._toast("No SD card")
             return
         try:
-            os.mkdir(DCIM)
+            os.mkdir(folder)
         except OSError:
             pass
-        name = next_name(DCIM)
+        name = next_name(folder)
         try:
             self._drain()
             self._ring((1, 1, 1))           # flash
-            self.cam.save(DCIM + "/" + name, SIZES[self.size_no][1])
+            self.cam.save(folder + "/" + name, SIZES[self.size_no][1])
             self._toast(name + " saved")
         except Exception as e:
             self._toast("Save failed: " + type(e).__name__)
