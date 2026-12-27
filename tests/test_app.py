@@ -13,6 +13,10 @@ class _App:
     def minimise(self): self.minimised = True
 app_mod.App = _App
 sys.modules["app"] = app_mod
+MOUNTS, SET = [], {}
+sys.modules["vfs"] = types.SimpleNamespace(mount=lambda *a: [(0, "/")] + [(0, p) for p in MOUNTS])
+sys.modules["settings"] = types.SimpleNamespace(get=lambda k, d=None: SET.get(k, d), set=SET.__setitem__,
+                                                save=lambda: None)
 
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 pkg = types.ModuleType("camapp"); pkg.__path__ = [ROOT]
@@ -44,7 +48,18 @@ class FakeCam:
     def close(self): pass
 
 
+class Ctx:
+    """Takes any drawing, and keeps the words."""
+    CENTER = MIDDLE = 0
+    def __init__(self): self.words = []
+    def __getattr__(self, name): return lambda *a: self
+    def text(self, t): self.words.append(t); return self
+
+
 class Flow(unittest.TestCase):
+    def setUp(self):
+        SET.clear()
+
     def make(self):
         a = camera_app.CameraApp()
         a.cam = FakeCam()
@@ -71,14 +86,14 @@ class Flow(unittest.TestCase):
         a._pressed = lambda n: bool(presses) and presses[0] == n and presses.pop(0)
         with tempfile.TemporaryDirectory() as d:
             camera_app.RAM = d
-            real = camera_app.sd_cards
-            camera_app.sd_cards = lambda: [d]
+            self.cards({d: ""})
+            camera_app.sdcards.label.SD_PREFIX = d
             try:
                 a.update(0)
                 self.assertEqual(a.state, "saving")
                 a.update(0)
             finally:
-                camera_app.sd_cards = real
+                self.cards({})
             self.assertEqual(a.cam.saved, [(d + "/DCIM/IMG_0001.JPG", "2048x1536")])
             self.assertEqual(a.state, "saved")
 
@@ -119,25 +134,65 @@ class Flow(unittest.TestCase):
         self.assertEqual(a._saved_name, "No SD card")
         self.assertEqual(a.cam.saved, [])
 
-    def test_cards(self):
-        fake = types.ModuleType("vfs")
-        sys.modules["vfs"] = fake
+    def cards(self, names):
+        """Which cards are in: {"/sdcard_5": "MUSIC", ...}"""
+        lab = camera_app.sdcards.label
+        lab.SD_PREFIX = "/sdcard"
+        MOUNTS[:] = list(names)
+        lab.device, lab.read = lambda path, apps: path, lambda dev: names[dev]
+
+    def test_asks_for_a_card_once(self):
+        a = self.make()
+        presses = []
+        a._pressed = lambda n: bool(presses) and presses[0] == n and bool(presses.pop(0))
+        real = os.mkdir, os.listdir
+        os.mkdir = lambda p: None
+        os.listdir = lambda p: ["IMG_0007.JPG"] if p == "/sdcard_6_1/DCIM" else real[1](p)
+        a._preview = lambda: None
         try:
-            for names, want in ((["/sdcard"], "/sdcard"), (["/sdcard_1"], "/sdcard_1"),
-                                (["/sdcard_6_2", "/sdcard_5"], "/sdcard_5")):
-                fake.mount = lambda: [(None, p) for p in ["/", "/hexpansion_6"] + names]
-                self.assertEqual(camera_app.sd_folder("/DCIM"), want + "/DCIM")
-            fake.mount = lambda: [(None, "/")]
-            self.assertIsNone(camera_app.sd_folder("/DCIM"))
+            self.cards({"/sdcard_5": ""})
+            a._ask()
+            self.assertEqual((a.state, a._rows()), ("preview", camera_app.ROWS))    # one: nothing to ask
+            self.cards({"/sdcard_5": "MUSIC", "/sdcard_6_1": "PHOTOS"})
+            presses[:] = ["CONFIRM"]
+            a.update(0)
+            a.update(0)
+            self.assertEqual((a.state, a.card_no, a.cam.saved), ("card", 1, []))    # on the one with photos
+            ctx = Ctx()
+            a.draw(ctx)
+            self.assertEqual(ctx.words[1:3], ["MUSIC (5)", "> PHOTOS (6_1) <"])
+            presses[:] = ["DOWN", "UP", "CONFIRM"]
+            for _ in range(3):
+                a.update(0)
+            self.assertEqual((a.state, a.cam.saved), ("preview", []))               # chosen, no photo yet
+            presses[:] = ["CONFIRM"]
+            a.update(0)
+            a.update(0)
+            self.assertEqual(a.cam.saved[-1][0], "/sdcard_6_1/DCIM/IMG_0008.JPG")
+            self.assertEqual((a._saved_name, a._saved_to), ("IMG_0008.JPG saved", "to PHOTOS (6_1)"))
+            ctx = Ctx()
+            a.draw(ctx)
+            self.assertIn("to PHOTOS (6_1)", ctx.words)
+            b = self.make()
+            b._ask()
+            self.assertEqual((b.state, b.value("Card")), ("preview", "PHOTOS (6_1)"))    # remembered
+            b.row = 3
+            b._change(1)
+            self.assertEqual(b.value("Card"), "MUSIC (5)")                           # changed in the settings
+            self.cards({"/sdcard_1_1": "NEW", "/sdcard_6_1": "PHOTOS"})              # that one was taken out
+            b.state = "saving"
+            b.update(0)
+            self.assertEqual((b.state, b.cam.saved), ("card", []))                   # asks, saves nowhere else
+            self.cards({"/sdcard_6_1": "PHOTOS"})
+            b.update(0)
+            self.assertEqual((b.state, b._rows()[b.row % len(b._rows())]), ("preview", "Photo"))
+            self.cards({})
+            b.state = "saving"
+            b.update(0)
+            self.assertEqual(b._saved_name, "No SD card")
         finally:
-            del sys.modules["vfs"]
-        with tempfile.TemporaryDirectory() as d:
-            os.makedirs(d + "/b/DCIM")
-            real, camera_app.sd_cards = camera_app.sd_cards, lambda: [d + "/a", d + "/b"]
-            try:
-                self.assertEqual(camera_app.sd_folder("/DCIM"), d + "/b/DCIM")    # the one in use
-            finally:
-                camera_app.sd_cards = real
+            os.mkdir, os.listdir = real
+            self.cards({})
 
 
 if __name__ == "__main__":

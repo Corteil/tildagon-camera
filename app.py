@@ -2,8 +2,9 @@
 hexpansion port, saved to the SD card as DCIM/IMG_0001.JPG ...
 
     CONFIRM       take a photo (after the self-timer, if one is set)
-    UP / DOWN     choose a setting: photo size, timer, preview
+    UP / DOWN     choose a setting: photo size, timer, preview, card
     LEFT / RIGHT  change it
+With two or more SD cards in, it asks once which to use; that is a setting too.
     CANCEL        leave (the camera sleeps)
 With no camera found, LEFT / RIGHT choose the port and CONFIRM tries again.
 """
@@ -12,6 +13,7 @@ import time
 
 import app
 
+from . import sdcards
 from .camera import Camera, CameraError
 
 try:
@@ -85,27 +87,6 @@ class _RamDisk:
         return 0
 
 
-def sd_cards():
-    """Where the SD cards are mounted, by any driver: /sdcard, /sdcard_1, /sdcard_6_2 ..."""
-    try:
-        import vfs
-        return sorted(m[1] for m in vfs.mount() if m[1].startswith("/sdcard"))
-    except (ImportError, OSError):
-        return []
-
-
-def sd_folder(tail):
-    """`tail` on the first card that has it, else on the first card; None with no card."""
-    cards = sd_cards()
-    for card in cards:
-        try:
-            os.listdir(card + tail)
-            return card + tail
-        except OSError:
-            pass
-    return cards[0] + tail if cards else None
-
-
 def next_name(folder):
     """IMG_0001.JPG, or one past the highest IMG_ number in the folder."""
     top = 0
@@ -134,7 +115,10 @@ class CameraApp(app.App):
         self.preview_no = int(_get("preview", 0)) % len(PREVIEWS)
         self.row = 0
         self.cam = None
-        self.state = "start"        # start, error, preview, countdown, saving, saved
+        self.state = "start"        # start, error, preview, countdown, saving, saved, card
+        self.choice = sdcards.Choice("camera_card")
+        self.card_no = 0            # the highlighted line when asking for a card
+        self._saved_to = ""
         self.error = ""
         self.frame = None           # path of the last preview frame
         self._flip = 0
@@ -158,6 +142,7 @@ class CameraApp(app.App):
             self.cam.set(0x2B, 1)   # rotate 180: the camera is mounted upside down
             self._pending = False
             self.state = "preview"
+            self._ask()
         except (CameraError, OSError) as e:
             self._close()
             self.error = str(e) or type(e).__name__
@@ -226,11 +211,32 @@ class CameraApp(app.App):
                 pass
             self._pending = False
 
+    def _ask(self, again=False):
+        """The card for the photos. With several in and none chosen, asks: the state is "card"."""
+        cards, card = self.choice.look(again)
+        if cards and not card:
+            self.card_no = 0
+            for i, c in enumerate(cards):       # start on one that has photos
+                try:
+                    os.listdir(c.path + DCIM)
+                    self.card_no = i
+                    break
+                except OSError:
+                    pass
+            self.state = "card"
+        return card
+
+    def _rows(self):
+        return ROWS + (("Card",) if len(self.choice.look()[0]) > 1 else ())
+
     def _save(self):
-        folder = sd_folder(DCIM)
-        if not folder:
-            self._toast("No SD card")
+        card = self._ask(True)
+        if not card:
+            self._ring(None)
+            if self.state != "card":
+                self._toast("No SD card")
             return
+        folder = card.path + DCIM
         try:
             os.mkdir(folder)
         except OSError:
@@ -240,14 +246,14 @@ class CameraApp(app.App):
             self._drain()
             self._ring((1, 1, 1))           # flash
             self.cam.save(folder + "/" + name, SIZES[self.size_no][1])
-            self._toast(name + " saved")
+            self._toast(name + " saved", "to " + card.title if len(self.choice.cards) > 1 else "")
         except Exception as e:
             self._toast("Save failed: " + type(e).__name__)
         finally:
             self._ring(None)
 
-    def _toast(self, text):
-        self._saved_name = text
+    def _toast(self, text, to=""):
+        self._saved_name, self._saved_to = text, to
         self._saved_at = time.ticks_ms()
         self.state = "saved"
 
@@ -290,13 +296,17 @@ class CameraApp(app.App):
         return False
 
     def _change(self, step):
-        row = ROWS[self.row]
+        rows = self._rows()
+        row = rows[self.row % len(rows)]
         if row == "Photo":
             self.size_no = (self.size_no + step) % len(SIZES)
             _put("size", self.size_no)
         elif row == "Timer":
             self.timer_no = (self.timer_no + step) % len(TIMERS)
             _put("timer", self.timer_no)
+        elif row == "Card":
+            cards, card = self.choice.look()
+            self.choice.use(cards[(cards.index(card) + step) % len(cards)] if card else cards[0])
         else:
             if self.cam:
                 self._drain()           # a frame of the old size may be under way
@@ -310,6 +320,9 @@ class CameraApp(app.App):
         if row == "Timer":
             secs = TIMERS[self.timer_no]
             return "%d s" % secs if secs else "Off"
+        if row == "Card":
+            card = self.choice.look()[1]
+            return card.title if card else "choose"
         return PREVIEWS[self.preview_no][0]
 
     def update(self, delta):
@@ -334,6 +347,21 @@ class CameraApp(app.App):
         if self.state == "saving":
             self._save()
             return
+        if self.state == "card":
+            cards, card = self.choice.look()
+            if card or not cards:           # only one is left, or none
+                self.state = "preview"
+            else:
+                self.card_no %= len(cards)
+                if self._pressed("CONFIRM"):
+                    self.choice.use(cards[self.card_no])
+                    self._keys = []
+                    self.state = "preview"
+                elif self._pressed("UP"):
+                    self.card_no = (self.card_no - 1) % len(cards)
+                elif self._pressed("DOWN"):
+                    self.card_no = (self.card_no + 1) % len(cards)
+            return
         if self.state == "saved" and time.ticks_diff(time.ticks_ms(), self._saved_at) > SAVED_MS:
             self.state = "preview"
         if self.state == "countdown":
@@ -355,9 +383,9 @@ class CameraApp(app.App):
                 else:
                     self.state = "saving"
             elif self._pressed("UP"):
-                self.row = (self.row - 1) % len(ROWS)
+                self.row = (self.row - 1) % len(self._rows())
             elif self._pressed("DOWN"):
-                self.row = (self.row + 1) % len(ROWS)
+                self.row = (self.row + 1) % len(self._rows())
             elif self._pressed("LEFT"):
                 self._change(-1)
             elif self._pressed("RIGHT"):
@@ -391,12 +419,23 @@ class CameraApp(app.App):
                 self._text(ctx, "Port %d" % self.port, 20, 18, bg=False)
                 self._text(ctx, "L/R port  OK try again", 50, 12, bg=False)
             return
+        if self.state == "card":
+            self._text(ctx, "Photos on which card?", -70, 15, (0.5, 0.8, 1), bg=False)
+            cards = self.choice.cards
+            top = max(0, min(self.card_no - 2, len(cards) - 5))
+            for i, c in enumerate(cards[top:top + 5]):
+                on = top + i == self.card_no
+                self._text(ctx, ("> %s <" if on else "%s") % c.title, -36 + i * 22, 15,
+                           (1, 0.9, 0.4) if on else (0.8, 0.8, 0.8), bg=False)
+            self._text(ctx, "C: use it", 88, 12, (0.7, 0.7, 0.7), bg=False)
+            return
         if self.frame:
             try:
                 ctx.image(self.frame, *self._rect)
             except Exception as e:
                 self._text(ctx, "can't draw: " + type(e).__name__, 0)
-        row = ROWS[self.row]
+        rows = self._rows()
+        row = rows[self.row % len(rows)]
         self._text(ctx, "%s  %s  %s" % tuple(self.value(r) for r in ROWS), 76, 11, (0.8, 0.8, 0.8))
         self._text(ctx, "< %s: %s >" % (row, self.value(row)), 95, 14, (1, 0.9, 0.4))
         self._text(ctx, "%.0f fps" % self._fps, -100, 10, (0.7, 0.7, 0.7))
@@ -407,6 +446,8 @@ class CameraApp(app.App):
             self._text(ctx, "Saving...", 0, 20, (1, 1, 0.4))
         elif self.state == "saved":
             self._text(ctx, self._saved_name, 0, 16, (0.5, 1, 0.5))
+            if self._saved_to:
+                self._text(ctx, self._saved_to, 22, 13, (0.5, 1, 0.5))
 
 
 __app_export__ = CameraApp
