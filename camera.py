@@ -130,14 +130,18 @@ class Camera:
 
     # -- start ------------------------------------------------------------
     def start(self):
-        """Reset the camera; returns its sensor name ("3MP"). Raises
+        """Wake and reset the camera; returns its sensor name ("3MP"). Raises
         CameraError when nothing answers."""
-        self.write(_RESET, _RESET_ON)
-        time.sleep_ms(100)
-        try:
-            self.wait_idle(3000)
-        except CameraError:
-            raise CameraError("no camera")
+        for n in range(3):
+            self.sleep(False)       # it may still be asleep from the last time
+            self.write(_RESET, _RESET_ON)
+            time.sleep_ms(100)
+            try:
+                self.wait_idle(1000)
+                break
+            except CameraError:
+                if n == 2:
+                    raise CameraError("no camera")
         sid = self.read(_ID)
         if sid not in SENSORS:
             raise CameraError("no camera (id 0x%02x)" % sid)

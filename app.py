@@ -31,12 +31,12 @@ try:
 except ImportError:
     settings = None
 try:
-    from events.input import BUTTON_TYPES, ButtonDownEvent
+    from .inputs import Inputs
     from system.eventbus import eventbus
     from system.patterndisplay.events import PatternDisable, PatternEnable
     from tildagonos import tildagonos
 except ImportError:         # PC tests
-    BUTTON_TYPES = ButtonDownEvent = eventbus = tildagonos = None
+    Inputs = eventbus = tildagonos = None
 
 # preview size -> where it is drawn. 128x128 scaled up runs ~8 fps; 320x240
 # is sharper but ~4 fps (decoding the JPEG is the slow part)
@@ -106,9 +106,8 @@ def next_name(folder):
 class CameraApp(app.App):
     def __init__(self):
         super().__init__()
-        self._keys = []             # presses queued from button events
-        if eventbus:
-            eventbus.on(ButtonDownEvent, self._down, self)
+        self._keys = []             # what was pressed since the last frame
+        self.inputs = Inputs(self) if Inputs else None
         self.port = int(_get("port", 5))
         self.size_no = int(_get("size", 0)) % len(SIZES)
         self.timer_no = int(_get("timer", 0)) % len(TIMERS)
@@ -151,12 +150,22 @@ class CameraApp(app.App):
     def _close(self):
         if self.cam:
             try:
+                self._drain()           # don't put it to sleep halfway through a picture
                 self.cam.sleep(True)
             except Exception:
                 pass
             self.cam.close()
         self.cam = None
         self._pending = False
+
+    def dev_stop(self):
+        """Dev Update is about to start a newer version: give everything back."""
+        self.state, self.frame = "stopped", None
+        self._ring(None)
+        self._close()
+        if self._ram_ok:
+            vfs.umount(RAM)
+            self._ram_ok = False
 
     def _ram(self):
         if self._ram_ok or vfs is None:
@@ -278,17 +287,6 @@ class CameraApp(app.App):
         tildagonos.leds.write()
 
     # -- input ------------------------------------------------------------
-    def _down(self, event):
-        if len(self._keys) < 8:
-            for name in ("CONFIRM", "CANCEL", "UP", "DOWN", "LEFT", "RIGHT"):
-                try:
-                    hit = BUTTON_TYPES[name] in event.button
-                except TypeError:
-                    hit = BUTTON_TYPES[name] == event.button
-                if hit:
-                    self._keys.append(name)
-                    return
-
     def _pressed(self, name):
         if name in self._keys:
             self._keys.remove(name)
@@ -326,6 +324,8 @@ class CameraApp(app.App):
         return PREVIEWS[self.preview_no][0]
 
     def update(self, delta):
+        if self.inputs:
+            self._keys = self.inputs.keys(delta)
         if self._pressed("CANCEL"):
             self._ring(None)
             self._close()
@@ -346,6 +346,8 @@ class CameraApp(app.App):
             return
         if self.state == "saving":
             self._save()
+            if self.inputs:
+                self.inputs.flush()     # a C still down from this photo doesn't take the next
             return
         if self.state == "card":
             cards, card = self.choice.look()

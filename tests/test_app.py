@@ -141,6 +141,22 @@ class Flow(unittest.TestCase):
         MOUNTS[:] = list(names)
         lab.device, lab.read = lambda path, apps: path, lambda dev: names[dev]
 
+    def test_dev_stop_gives_everything_back(self):
+        a = self.make()
+        closed, gone = [], []
+        a.cam.close = lambda: closed.append(1)
+        a._ram_ok, a.frame = True, "/camera_ram/p0.jpg?1"
+        a._open = lambda: self.fail("it opened the camera again")
+        real, camera_app.vfs = camera_app.vfs, types.SimpleNamespace(umount=gone.append)
+        try:
+            a.dev_stop()
+            a.update(0)
+            a.draw(Ctx())
+            a.dev_stop()                # nothing left: no harm
+        finally:
+            camera_app.vfs = real
+        self.assertEqual((closed, gone, a.cam), ([1], [camera_app.RAM], None))
+
     def test_asks_for_a_card_once(self):
         a = self.make()
         presses = []
