@@ -1,5 +1,5 @@
 """The SD cards that are in, what to call them, and which one an app should use. Needs label.py.
-This file is the same in every app that uses it: change it in tildagon-app-tracker/shared, then
+This file is the same in every app that uses it: change it in tildagon-app-kit/shared, then
 copy it.
 
     choice = sdcards.Choice("camera_card")     # the name of the setting to keep it in
