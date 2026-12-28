@@ -4,6 +4,10 @@ A camera app for the [Tildagon](https://tildagon.badge.emfcamp.org/) badge,
 using an **Arducam Mega 3MP** SPI camera (Arducam B0400) on a hexpansion port.
 Live preview on the round screen, photos up to 2048 x 1536 saved to the SD card.
 
+## Install
+
+From the badge's app store. You also need the camera, and an SD card hexpansion to save photos.
+
 ## Wiring
 
 The camera's 6-pin cable goes to one hexpansion port (port 5 by default; the
@@ -78,6 +82,7 @@ The camera is mounted upside down on the test rig, so the app turns pictures
   `test_reopen.py` and `render.py`, which draws every screen and checks that the text fits)
 - `bench/`: the bench test scripts used while bringing the camera up
 - `PLAN.md`: plan and measured results
+- `tools/`: makes the `release` branch, which is what the app store installs
 
 ## Credits
 
