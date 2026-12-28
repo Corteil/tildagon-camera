@@ -1,0 +1,14 @@
+[app]
+name = "Camera"
+category = "Media"
+menu = "Apps"
+
+[entry]
+class = "CameraApp"
+
+[metadata]
+author = "Corteil"
+license = "MIT"
+url = "https://github.com/Corteil/tildagon-camera"
+description = "Live preview and photos from an Arducam Mega 3MP SPI camera on a hexpansion port, saved to the SD card."
+version = "0.1.0"
