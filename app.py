@@ -630,7 +630,7 @@ class CameraApp(app.App):
         top = max(0, min(self.card_no - 2, len(cards) - 4))
         for i, c in enumerate(cards[top:top + 4]):
             look.line(ctx, c.title, -36 + i * 29, top + i == self.card_no)
-        look.hint(ctx, self.hint(C="use it"))
+        look.hint(ctx, self.hint(C="save"))
 
     def _draw_settings(self, ctx):
         look.title(ctx, "Settings")
