@@ -34,7 +34,9 @@ for name, d in {"events": {}, "events.input": dict(BUTTON_TYPES=T, ButtonDownEve
     sys.modules[name] = types.ModuleType(name)
     sys.modules[name].__dict__.update(d)
 import test_app  # noqa: E402
-import time  # noqa: E402
+time = test_app.camera_app.time
+import time as _t  # noqa: E402
+_t.ticks_ms, _t.ticks_diff, _t.ticks_add = lambda: NOW[0], lambda a, b: a - b, lambda a, b: a + b
 time.ticks_ms = lambda: NOW[0]
 time.ticks_diff, time.ticks_add = lambda a, b: a - b, lambda a, b: a + b
 
@@ -86,7 +88,7 @@ for ms in (80, 900, 5000):              # a tap, a long press, a very long one
     b.press(C), b.run(ms), b.let_go(C), b.run(4000)
     assert b.photos == was + 1, "%d photos from one press of %d ms" % (b.photos - was, ms)
 b.press(B), b.run(100), b.let_go(B), b.run(500)
-assert b.app.size_no == 1               # the other buttons still work
+assert b.app.state == "settings"        # the other buttons still work
 
 b = Badge()
 b.run(1000)

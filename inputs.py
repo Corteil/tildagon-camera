@@ -4,6 +4,7 @@ This file is the same in every app that uses it: change it in tildagon-app-kit/s
     self.inputs = inputs.Inputs(self)          in the app's __init__
     for key in self.inputs.keys(delta):        in update(), each time
     self.inputs.hint(C="save", F="back")       "C: save  F: back", or "Enter: save  Esc: back"
+    self.inputs.held("RIGHT")                  is it down now? For a long press
     self.inputs.flush()                        after a slow job, and when a new page opens
 
 keys() gives, in the order they were pressed:
@@ -55,6 +56,9 @@ class Inputs:
         self._down = {}
         self._ctrl = self._shift = False
         self._paused = time.ticks_ms()
+
+    def held(self, name):
+        return name in self._down
 
     def _name(self, button):
         for name in KEYS:

@@ -1,0 +1,18 @@
+{
+    "name": "Camera",
+    "folder": "tildagon_camera",
+    "compile": [],
+    "copy": [
+        "__init__.py",
+        "app.py",
+        "camera.py",
+        "fastspi.py",
+        "inputs.py",
+        "label.py",
+        "look.py",
+        "sdcards.py",
+        "metadata.json",
+        "tildagon.toml",
+        "LICENSE"
+    ]
+}
