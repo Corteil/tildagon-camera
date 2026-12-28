@@ -28,7 +28,7 @@ button brings it back. **Show strip** in the settings keeps it there.
 | Button | Main screen | Settings |
 |---|---|---|
 | C | take a photo; during the self-timer, stop it | change the line |
-| A / D | brighter, darker | choose a line |
+| A / D | brighter, darker | select a line |
 | B | settings | change the line |
 | E | the last photo | change the line, the other way |
 | F | leave (the camera sleeps) | back |

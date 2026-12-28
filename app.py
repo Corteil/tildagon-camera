@@ -350,7 +350,7 @@ class CameraApp(app.App):
             return PREVIEWS[self.preview_no][0]
         if row == "Card":
             card = self.choice.look()[1]
-            return card.title if card else "Choose"
+            return card.title if card else "Select"
         if row == "Camera port":
             return str(self.port)
         return look.NAMES[look.which()]
